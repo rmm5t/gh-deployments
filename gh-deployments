@@ -2,6 +2,7 @@
 set -euo pipefail
 
 VERSION="0.1.0"
+FIELD_SEP=$'\037'
 
 usage() {
   cat <<'EOF'
@@ -101,7 +102,7 @@ deployment_rows() {
     (.updated_at // ""),
     (.latest_status_url // ""),
     (.statuses_url // "")
-  ] | @tsv'
+  ] | join("\u001f")'
 }
 
 latest_status_row() {
@@ -119,7 +120,7 @@ latest_status_row() {
       (.environment_url // ""),
       (.log_url // ""),
       (.description // "")
-    ] | @tsv' 2>/dev/null; then
+    ] | join("\u001f")' 2>/dev/null; then
       return
     fi
   fi
@@ -134,12 +135,12 @@ latest_status_row() {
       (.environment_url // ""),
       (.log_url // ""),
       (.description // "")
-    ] | @tsv' 2>/dev/null; then
+    ] | join("\u001f")' 2>/dev/null; then
       return
     fi
   fi
 
-  printf 'unknown\t\t\t\t\t\n'
+  printf 'unknown%s%s%s%s%s\n' "$FIELD_SEP" "$FIELD_SEP" "$FIELD_SEP" "$FIELD_SEP" "$FIELD_SEP"
 }
 
 print_header() {
@@ -158,7 +159,7 @@ print_deployment_row() {
   local statuses_url="$8"
 
   local state status_created_at status_updated_at environment_url log_url description
-  IFS=$'\t' read -r state status_created_at status_updated_at environment_url log_url description \
+  IFS="$FIELD_SEP" read -r state status_created_at status_updated_at environment_url log_url description \
     <<<"$(latest_status_row "$latest_status_url" "$statuses_url")"
 
   local updated_at="$status_updated_at"
@@ -184,7 +185,7 @@ show_current() {
 
   print_header
 
-  while IFS=$'\t' read -r id environment ref sha creator created_at updated_at latest_status_url statuses_url; do
+  while IFS="$FIELD_SEP" read -r id environment ref sha creator created_at updated_at latest_status_url statuses_url; do
     local key="${environment:-default}"
     case "$seen_envs" in
       *"|$key|"*) continue ;;
@@ -201,7 +202,7 @@ show_history() {
 
   print_header
 
-  while IFS=$'\t' read -r id environment ref sha creator created_at updated_at latest_status_url statuses_url; do
+  while IFS="$FIELD_SEP" read -r id environment ref sha creator created_at updated_at latest_status_url statuses_url; do
     print_deployment_row "$id" "$environment" "$ref" "$sha" "$creator" "$updated_at" "$latest_status_url" "$statuses_url"
   done < <(deployment_rows "$repo" "$LIMIT" "$ENVIRONMENT")
 }
@@ -217,7 +218,7 @@ show_statuses() {
     (.created_at // ""),
     (.updated_at // ""),
     (.description // "")
-  ] | @tsv' | while IFS=$'\t' read -r state created_at updated_at description; do
+  ] | join("\u001f")' | while IFS="$FIELD_SEP" read -r state created_at updated_at description; do
     printf '%-12s %-20s %-20s %s\n' \
       "$(truncate "$state" 12)" \
       "$(truncate "$created_at" 20)" \
