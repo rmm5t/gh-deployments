@@ -76,3 +76,7 @@ Status values are colored when writing to a terminal. Set `NO_COLOR=1` or pass `
 - Authentication with access to the target repository's deployments
 
 The extension uses GitHub's REST deployments API through `gh api`.
+
+## License
+
+[MIT License](https://rmm5t.mit-license.org/)
