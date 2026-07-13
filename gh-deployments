@@ -4,6 +4,23 @@ set -euo pipefail
 VERSION="0.1.0"
 FIELD_SEP=$'\037'
 
+if [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = "dumb" ]; then
+  USE_COLOR=0
+elif [ -n "${FORCE_COLOR:-}" ] || [ -t 1 ]; then
+  USE_COLOR=1
+else
+  USE_COLOR=0
+fi
+
+RESET=$'\033[0m'
+RED=$'\033[31m'
+GREEN=$'\033[32m'
+YELLOW=$'\033[33m'
+BLUE=$'\033[34m'
+MAGENTA=$'\033[35m'
+CYAN=$'\033[36m'
+GRAY=$'\033[90m'
+
 usage() {
   cat <<'EOF'
 Show GitHub deployment status from the gh CLI.
@@ -23,6 +40,7 @@ FLAGS
   -e, --environment NAME      Filter deployments by environment.
   -L, --limit N              Number of deployments/statuses to fetch. Default: 30.
   -h, --help                 Show help.
+  --no-color                 Disable colored output.
   --version                  Show version.
 
 EXAMPLES
@@ -64,6 +82,51 @@ short_sha() {
   else
     printf '%s' "$sha"
   fi
+}
+
+colorize() {
+  local color="$1"
+  local value="$2"
+
+  if [ "$USE_COLOR" -eq 1 ]; then
+    printf '%s%s%s' "$color" "$value" "$RESET"
+  else
+    printf '%s' "$value"
+  fi
+}
+
+status_color() {
+  case "$1" in
+    success)
+      printf '%s' "$GREEN"
+      ;;
+    inactive)
+      printf '%s' "$YELLOW"
+      ;;
+    failure|error)
+      printf '%s' "$RED"
+      ;;
+    in_progress|queued|pending)
+      printf '%s' "$CYAN"
+      ;;
+    cancelled)
+      printf '%s' "$MAGENTA"
+      ;;
+    unknown)
+      printf '%s' "$GRAY"
+      ;;
+    *)
+      printf '%s' "$BLUE"
+      ;;
+  esac
+}
+
+format_status() {
+  local state="$1"
+  local padded
+
+  printf -v padded '%-12s' "$(truncate "$state" 12)"
+  colorize "$(status_color "$state")" "$padded"
 }
 
 endpoint_from_url() {
@@ -167,8 +230,8 @@ print_deployment_row() {
     updated_at="$deployment_updated_at"
   fi
 
-  printf '%-12s %-18s %-10s %-8s %-12s %-20s %-14s %s\n' \
-    "$(truncate "$state" 12)" \
+  printf '%s %-18s %-10s %-8s %-12s %-20s %-14s %s\n' \
+    "$(format_status "$state")" \
     "$(truncate "$environment" 18)" \
     "$(truncate "$ref" 10)" \
     "$(short_sha "$sha")" \
@@ -219,8 +282,8 @@ show_statuses() {
     (.updated_at // ""),
     (.description // "")
   ] | join("\u001f")' | while IFS="$FIELD_SEP" read -r state created_at updated_at description; do
-    printf '%-12s %-20s %-20s %s\n' \
-      "$(truncate "$state" 12)" \
+    printf '%s %-20s %-20s %s\n' \
+      "$(format_status "$state")" \
       "$(truncate "$created_at" 20)" \
       "$(truncate "$updated_at" 20)" \
       "$(truncate "$description" 100)"
@@ -280,6 +343,10 @@ while [ "$#" -gt 0 ]; do
     --version)
       printf 'gh-deployments %s\n' "$VERSION"
       exit 0
+      ;;
+    --no-color)
+      USE_COLOR=0
+      shift
       ;;
     current|status)
       COMMAND="current"

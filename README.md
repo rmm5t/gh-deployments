@@ -65,7 +65,10 @@ gh deployments statuses 123456789
 | `-e, --environment NAME` | Filter deployments by environment. |
 | `-L, --limit N` | Number of deployments or statuses to fetch. Default: `30`, maximum: `100`. |
 | `-h, --help` | Show help. |
+| `--no-color` | Disable colored output. |
 | `--version` | Show version. |
+
+Status values are colored when writing to a terminal. Set `NO_COLOR=1` or pass `--no-color` to disable ANSI color output. Set `FORCE_COLOR=1` to force color when output is piped or captured.
 
 ## Requirements
 
