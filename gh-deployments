@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+VERSION="0.1.0"
+
+usage() {
+  cat <<'EOF'
+Show GitHub deployment status from the gh CLI.
+
+USAGE
+  gh deployments [current] [flags]
+  gh deployments history [flags]
+  gh deployments statuses <deployment-id> [flags]
+
+COMMANDS
+  current             Show the latest deployment per environment. Default.
+  history             Show recent deployments with their latest status.
+  statuses            Show status history for a deployment id.
+
+FLAGS
+  -R, --repo OWNER/REPO       Repository to inspect. Defaults to current repo.
+  -e, --environment NAME      Filter deployments by environment.
+  -L, --limit N              Number of deployments/statuses to fetch. Default: 30.
+  -h, --help                 Show help.
+  --version                  Show version.
+
+EXAMPLES
+  gh deployments
+  gh deployments --environment production
+  gh deployments history --limit 50
+  gh deployments statuses 123456789
+  gh deployments -R cli/cli history
+EOF
+}
+
+die() {
+  printf 'gh-deployments: %s\n' "$*" >&2
+  exit 1
+}
+
+need_gh() {
+  command -v gh >/dev/null 2>&1 || die "gh CLI is required"
+}
+
+truncate() {
+  local value="$1"
+  local max="$2"
+
+  value="${value//$'\n'/ }"
+  value="${value//$'\t'/ }"
+
+  if [ "${#value}" -le "$max" ]; then
+    printf '%s' "$value"
+  else
+    printf '%s...' "${value:0:$((max - 3))}"
+  fi
+}
+
+short_sha() {
+  local sha="$1"
+  if [ "${#sha}" -gt 7 ]; then
+    printf '%s' "${sha:0:7}"
+  else
+    printf '%s' "$sha"
+  fi
+}
+
+endpoint_from_url() {
+  local url="$1"
+  printf '%s' "${url#https://api.github.com/}"
+}
+
+resolve_repo() {
+  if [ -n "$REPO" ]; then
+    printf '%s' "$REPO"
+    return
+  fi
+
+  gh repo view --json owner,name --jq '.owner.login + "/" + .name' 2>/dev/null \
+    || die "could not resolve repository; pass --repo OWNER/REPO"
+}
+
+deployment_rows() {
+  local repo="$1"
+  local limit="$2"
+  local environment="$3"
+  local endpoint="repos/${repo}/deployments"
+  local args=("$endpoint" --method GET -f "per_page=$limit")
+
+  if [ -n "$environment" ]; then
+    args+=(-f "environment=$environment")
+  fi
+
+  gh api "${args[@]}" --jq '.[] | [
+    (.id | tostring),
+    (.environment // ""),
+    (.ref // ""),
+    (.sha // ""),
+    (.creator.login // ""),
+    (.created_at // ""),
+    (.updated_at // ""),
+    (.latest_status_url // ""),
+    (.statuses_url // "")
+  ] | @tsv'
+}
+
+latest_status_row() {
+  local latest_status_url="$1"
+  local statuses_url="$2"
+
+  local endpoint
+  if [ -n "$latest_status_url" ]; then
+    endpoint="$(endpoint_from_url "$latest_status_url")"
+
+    if gh api "$endpoint" --jq '[
+      (.state // "unknown"),
+      (.created_at // ""),
+      (.updated_at // ""),
+      (.environment_url // ""),
+      (.log_url // ""),
+      (.description // "")
+    ] | @tsv' 2>/dev/null; then
+      return
+    fi
+  fi
+
+  if [ -n "$statuses_url" ]; then
+    endpoint="$(endpoint_from_url "$statuses_url")"
+
+    if gh api "$endpoint" --method GET -f per_page=1 --jq '.[0] // {} | [
+      (.state // "unknown"),
+      (.created_at // ""),
+      (.updated_at // ""),
+      (.environment_url // ""),
+      (.log_url // ""),
+      (.description // "")
+    ] | @tsv' 2>/dev/null; then
+      return
+    fi
+  fi
+
+  printf 'unknown\t\t\t\t\t\n'
+}
+
+print_header() {
+  printf '%-12s %-18s %-10s %-8s %-12s %-20s %-14s %s\n' \
+    "STATUS" "ENVIRONMENT" "REF" "SHA" "CREATOR" "UPDATED" "DEPLOYMENT" "DESCRIPTION"
+}
+
+print_deployment_row() {
+  local id="$1"
+  local environment="$2"
+  local ref="$3"
+  local sha="$4"
+  local creator="$5"
+  local deployment_updated_at="$6"
+  local latest_status_url="$7"
+  local statuses_url="$8"
+
+  local state status_created_at status_updated_at environment_url log_url description
+  IFS=$'\t' read -r state status_created_at status_updated_at environment_url log_url description \
+    <<<"$(latest_status_row "$latest_status_url" "$statuses_url")"
+
+  local updated_at="$status_updated_at"
+  if [ -z "$updated_at" ]; then
+    updated_at="$deployment_updated_at"
+  fi
+
+  printf '%-12s %-18s %-10s %-8s %-12s %-20s %-14s %s\n' \
+    "$(truncate "$state" 12)" \
+    "$(truncate "$environment" 18)" \
+    "$(truncate "$ref" 10)" \
+    "$(short_sha "$sha")" \
+    "$(truncate "$creator" 12)" \
+    "$(truncate "$updated_at" 20)" \
+    "$id" \
+    "$(truncate "$description" 80)"
+}
+
+show_current() {
+  local repo
+  repo="$(resolve_repo)"
+  local seen_envs="|"
+
+  print_header
+
+  while IFS=$'\t' read -r id environment ref sha creator created_at updated_at latest_status_url statuses_url; do
+    local key="${environment:-default}"
+    case "$seen_envs" in
+      *"|$key|"*) continue ;;
+    esac
+
+    seen_envs="${seen_envs}${key}|"
+    print_deployment_row "$id" "$environment" "$ref" "$sha" "$creator" "$updated_at" "$latest_status_url" "$statuses_url"
+  done < <(deployment_rows "$repo" "$LIMIT" "$ENVIRONMENT")
+}
+
+show_history() {
+  local repo
+  repo="$(resolve_repo)"
+
+  print_header
+
+  while IFS=$'\t' read -r id environment ref sha creator created_at updated_at latest_status_url statuses_url; do
+    print_deployment_row "$id" "$environment" "$ref" "$sha" "$creator" "$updated_at" "$latest_status_url" "$statuses_url"
+  done < <(deployment_rows "$repo" "$LIMIT" "$ENVIRONMENT")
+}
+
+show_statuses() {
+  local deployment_id="$1"
+  local repo
+  repo="$(resolve_repo)"
+
+  printf '%-12s %-20s %-20s %s\n' "STATUS" "CREATED" "UPDATED" "DESCRIPTION"
+  gh api "repos/${repo}/deployments/${deployment_id}/statuses" --method GET -f "per_page=$LIMIT" --jq '.[] | [
+    (.state // "unknown"),
+    (.created_at // ""),
+    (.updated_at // ""),
+    (.description // "")
+  ] | @tsv' | while IFS=$'\t' read -r state created_at updated_at description; do
+    printf '%-12s %-20s %-20s %s\n' \
+      "$(truncate "$state" 12)" \
+      "$(truncate "$created_at" 20)" \
+      "$(truncate "$updated_at" 20)" \
+      "$(truncate "$description" 100)"
+  done
+}
+
+COMMAND="current"
+REPO=""
+ENVIRONMENT=""
+LIMIT="30"
+
+if [ "$#" -gt 0 ]; then
+  case "$1" in
+    current|status)
+      COMMAND="current"
+      shift
+      ;;
+    history)
+      COMMAND="history"
+      shift
+      ;;
+    statuses)
+      COMMAND="statuses"
+      shift
+      ;;
+  esac
+fi
+
+DEPLOYMENT_ID=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -R|--repo)
+      [ "$#" -ge 2 ] || die "$1 requires OWNER/REPO"
+      REPO="$2"
+      shift 2
+      ;;
+    -e|--environment)
+      [ "$#" -ge 2 ] || die "$1 requires a name"
+      ENVIRONMENT="$2"
+      shift 2
+      ;;
+    -L|--limit)
+      [ "$#" -ge 2 ] || die "$1 requires a number"
+      LIMIT="$2"
+      case "$LIMIT" in
+        ''|*[!0-9]*) die "limit must be a positive integer" ;;
+      esac
+      [ "$LIMIT" -gt 0 ] || die "limit must be a positive integer"
+      [ "$LIMIT" -le 100 ] || die "limit cannot be greater than 100"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --version)
+      printf 'gh-deployments %s\n' "$VERSION"
+      exit 0
+      ;;
+    current|status)
+      COMMAND="current"
+      shift
+      ;;
+    history)
+      COMMAND="history"
+      shift
+      ;;
+    statuses)
+      COMMAND="statuses"
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      die "unknown flag: $1"
+      ;;
+    *)
+      if [ "$COMMAND" = "statuses" ] && [ -z "$DEPLOYMENT_ID" ]; then
+        DEPLOYMENT_ID="$1"
+        shift
+      else
+        die "unexpected argument: $1"
+      fi
+      ;;
+  esac
+done
+
+need_gh
+
+case "$COMMAND" in
+  current)
+    show_current
+    ;;
+  history)
+    show_history
+    ;;
+  statuses)
+    [ -n "$DEPLOYMENT_ID" ] || die "statuses requires a deployment id"
+    show_statuses "$DEPLOYMENT_ID"
+    ;;
+esac

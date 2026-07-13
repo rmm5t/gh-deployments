@@ -1,0 +1,75 @@
+# gh-deployments
+
+A GitHub CLI extension for viewing repository deployment status.
+
+The default view shows the latest deployment for each environment, similar to the deployment summary in GitHub. The history view lists recent deployments chronologically, including each deployment's latest status.
+
+## Installation
+
+```sh
+gh extension install rmm5t/gh-deployments
+```
+
+For local development from this repository:
+
+```sh
+gh extension install .
+```
+
+## Usage
+
+Show current deployment status for the current repository:
+
+```sh
+gh deployments
+```
+
+Show current deployment status for a specific repository:
+
+```sh
+gh deployments --repo OWNER/REPO
+```
+
+Filter to an environment:
+
+```sh
+gh deployments --environment production
+```
+
+Show deployment history:
+
+```sh
+gh deployments history --limit 50
+```
+
+Show the status history for a specific deployment:
+
+```sh
+gh deployments statuses 123456789
+```
+
+## Commands
+
+| Command | Description |
+| --- | --- |
+| `gh deployments` | Show latest deployment per environment. |
+| `gh deployments current` | Same as the default command. |
+| `gh deployments history` | Show recent deployments with their latest status. |
+| `gh deployments statuses <deployment-id>` | Show all statuses for one deployment. |
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `-R, --repo OWNER/REPO` | Repository to inspect. Defaults to the current repository. |
+| `-e, --environment NAME` | Filter deployments by environment. |
+| `-L, --limit N` | Number of deployments or statuses to fetch. Default: `30`, maximum: `100`. |
+| `-h, --help` | Show help. |
+| `--version` | Show version. |
+
+## Requirements
+
+- GitHub CLI `gh`
+- Authentication with access to the target repository's deployments
+
+The extension uses GitHub's REST deployments API through `gh api`.
