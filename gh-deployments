@@ -181,11 +181,11 @@ environment_names() {
 
 latest_environment_deployment_rows() {
   local repo="$1"
-  local environment row id row_environment ref sha creator created_at updated_at latest_status_url statuses_url
+  local environment row id created_at
 
   while IFS= read -r environment; do
     row="$(deployment_rows "$repo" 1 "$environment")"
-    if IFS="$FIELD_SEP" read -r id row_environment ref sha creator created_at updated_at latest_status_url statuses_url <<<"$row"; then
+    if IFS="$FIELD_SEP" read -r id _ _ _ _ created_at _ _ _ <<<"$row"; then
       if [ -n "$id" ]; then
         printf '%s%s%s\n' "$created_at" "$FIELD_SEP" "$row"
       else
@@ -206,10 +206,7 @@ latest_status_row() {
 
     if gh api "$endpoint" --jq '[
       (.state // "unknown"),
-      (.created_at // ""),
       (.updated_at // ""),
-      (.environment_url // ""),
-      (.log_url // ""),
       (.description // "")
     ] | join("\u001f")' 2>/dev/null; then
       return
@@ -220,14 +217,11 @@ latest_status_row() {
     endpoint="$(endpoint_from_url "$statuses_url")"
 
     if gh api "$endpoint" --method GET -f per_page=1 --jq 'if length == 0 then
-      ["queued", "", "", "", "", ""]
+      ["queued", "", ""]
     else
       (.[0] | [
         (.state // "unknown"),
-        (.created_at // ""),
         (.updated_at // ""),
-        (.environment_url // ""),
-        (.log_url // ""),
         (.description // "")
       ])
     end | join("\u001f")' 2>/dev/null; then
@@ -235,7 +229,7 @@ latest_status_row() {
     fi
   fi
 
-  printf 'unknown%s%s%s%s%s\n' "$FIELD_SEP" "$FIELD_SEP" "$FIELD_SEP" "$FIELD_SEP" "$FIELD_SEP"
+  printf 'unknown%s%s\n' "$FIELD_SEP" "$FIELD_SEP"
 }
 
 print_header() {
@@ -253,14 +247,13 @@ print_deployment_row() {
   local latest_status_url="$7"
   local statuses_url="$8"
 
-  local state status_created_at status_updated_at environment_url log_url description
+  local state status_updated_at description
   if [ -z "$id" ]; then
     state="none"
-    status_created_at=""
     status_updated_at=""
     description="No deployments"
   else
-    IFS="$FIELD_SEP" read -r state status_created_at status_updated_at environment_url log_url description \
+    IFS="$FIELD_SEP" read -r state status_updated_at description \
       <<<"$(latest_status_row "$latest_status_url" "$statuses_url")"
   fi
 
@@ -328,23 +321,6 @@ COMMAND="current"
 REPO=""
 ENVIRONMENT=""
 LIMIT="30"
-
-if [ "$#" -gt 0 ]; then
-  case "$1" in
-    current|status)
-      COMMAND="current"
-      shift
-      ;;
-    history)
-      COMMAND="history"
-      shift
-      ;;
-    statuses)
-      COMMAND="statuses"
-      shift
-      ;;
-  esac
-fi
 
 DEPLOYMENT_ID=""
 
