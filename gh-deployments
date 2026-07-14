@@ -38,7 +38,7 @@ COMMANDS
 FLAGS
   -R, --repo OWNER/REPO       Repository to inspect. Defaults to current repo.
   -e, --environment NAME      Filter deployments by environment.
-  -L, --limit N              Number of deployments/statuses to fetch. Default: 30.
+  -L, --limit N              Number of history deployments/statuses to fetch. Default: 30.
   -h, --help                 Show help.
   --no-color                 Disable colored output.
   --version                  Show version.
@@ -112,7 +112,7 @@ status_color() {
     cancelled)
       printf '%s' "$MAGENTA"
       ;;
-    unknown)
+    none|unknown)
       printf '%s' "$GRAY"
       ;;
     *)
@@ -166,6 +166,34 @@ deployment_rows() {
     (.latest_status_url // ""),
     (.statuses_url // "")
   ] | join("\u001f")'
+}
+
+environment_names() {
+  local repo="$1"
+  local endpoint="repos/${repo}/environments"
+
+  if [ -n "$ENVIRONMENT" ]; then
+    gh api "$endpoint" --paginate --jq ".environments[] | select(.name == \"$ENVIRONMENT\") | .name"
+  else
+    gh api "$endpoint" --paginate --jq '.environments[].name'
+  fi
+}
+
+latest_environment_deployment_rows() {
+  local repo="$1"
+  local environment row id row_environment ref sha creator created_at updated_at latest_status_url statuses_url
+
+  while IFS= read -r environment; do
+    row="$(deployment_rows "$repo" 1 "$environment")"
+    if IFS="$FIELD_SEP" read -r id row_environment ref sha creator created_at updated_at latest_status_url statuses_url <<<"$row"; then
+      if [ -n "$id" ]; then
+        printf '%s%s%s\n' "$created_at" "$FIELD_SEP" "$row"
+      else
+        row="${FIELD_SEP}${environment}${FIELD_SEP}${FIELD_SEP}${FIELD_SEP}${FIELD_SEP}${FIELD_SEP}${FIELD_SEP}${FIELD_SEP}"
+        printf '%s%s%s\n' "" "$FIELD_SEP" "$row"
+      fi
+    fi
+  done < <(environment_names "$repo")
 }
 
 latest_status_row() {
@@ -226,8 +254,15 @@ print_deployment_row() {
   local statuses_url="$8"
 
   local state status_created_at status_updated_at environment_url log_url description
-  IFS="$FIELD_SEP" read -r state status_created_at status_updated_at environment_url log_url description \
-    <<<"$(latest_status_row "$latest_status_url" "$statuses_url")"
+  if [ -z "$id" ]; then
+    state="none"
+    status_created_at=""
+    status_updated_at=""
+    description="No deployments"
+  else
+    IFS="$FIELD_SEP" read -r state status_created_at status_updated_at environment_url log_url description \
+      <<<"$(latest_status_row "$latest_status_url" "$statuses_url")"
+  fi
 
   local updated_at="$status_updated_at"
   if [ -z "$updated_at" ]; then
@@ -248,19 +283,14 @@ print_deployment_row() {
 show_current() {
   local repo
   repo="$(resolve_repo)"
-  local seen_envs="|"
 
   print_header
 
-  while IFS="$FIELD_SEP" read -r id environment ref sha creator created_at updated_at latest_status_url statuses_url; do
-    local key="${environment:-default}"
-    case "$seen_envs" in
-      *"|$key|"*) continue ;;
-    esac
-
-    seen_envs="${seen_envs}${key}|"
+  latest_environment_deployment_rows "$repo" \
+    | sort -r \
+    | while IFS="$FIELD_SEP" read -r sort_key id environment ref sha creator created_at updated_at latest_status_url statuses_url; do
     print_deployment_row "$id" "$environment" "$ref" "$sha" "$creator" "$updated_at" "$latest_status_url" "$statuses_url"
-  done < <(deployment_rows "$repo" "$LIMIT" "$ENVIRONMENT")
+  done
 }
 
 show_history() {

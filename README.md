@@ -2,7 +2,7 @@
 
 A GitHub CLI extension for viewing repository deployment status.
 
-The default view shows the latest deployment for each environment, similar to the deployment summary in GitHub. The history view lists recent deployments chronologically, including each deployment's latest status.
+The default view shows the latest deployment for each repository environment, similar to the deployment summary in GitHub. The history view lists recent deployments chronologically, including each deployment's latest status.
 
 ## Installation
 
@@ -63,7 +63,7 @@ gh deployments statuses 123456789
 | --- | --- |
 | `-R, --repo OWNER/REPO` | Repository to inspect. Defaults to the current repository. |
 | `-e, --environment NAME` | Filter deployments by environment. |
-| `-L, --limit N` | Number of deployments or statuses to fetch. Default: `30`, maximum: `100`. |
+| `-L, --limit N` | Number of history deployments or statuses to fetch. Default: `30`, maximum: `100`. |
 | `-h, --help` | Show help. |
 | `--no-color` | Disable colored output. |
 | `--version` | Show version. |
