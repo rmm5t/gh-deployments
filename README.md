@@ -24,6 +24,14 @@ Show current deployment status for the current repository:
 gh deployments
 ```
 
+Example output:
+
+```text
+STATUS       ENVIRONMENT        REF        SHA      CREATOR      UPDATED              DEPLOYMENT     DESCRIPTION
+success      production         main       5f1def8  rmm5t        2 minutes ago        5462679310     Fixture production deployment promoted
+failure      staging            main       5f1def8  rmm5t        2 minutes ago        5462678727     Fixture staging deployment failed
+```
+
 Show current deployment status for a specific repository:
 
 ```sh
@@ -40,6 +48,18 @@ Show deployment history:
 
 ```sh
 gh deployments history --limit 50
+```
+
+Example output:
+
+```text
+STATUS       ENVIRONMENT        REF        SHA      CREATOR      UPDATED              DEPLOYMENT     DESCRIPTION
+success      production         main       5f1def8  rmm5t        2 minutes ago        5462679310     Fixture production deployment promoted
+queued       production         main       5f1def8  rmm5t        2 minutes ago        5462679078     Fixture production deployment queued
+inactive     production         main       5f1def8  rmm5t        2 minutes ago        5462678895
+failure      staging            main       5f1def8  rmm5t        2 minutes ago        5462678727     Fixture staging deployment failed
+in_progress  staging            main       5f1def8  rmm5t        2 minutes ago        5462678500     Fixture staging deployment in progress
+success      staging            main       5f1def8  rmm5t        2 minutes ago        5462678301     Fixture staging deployment succeeded
 ```
 
 Show the status history for a specific deployment:
